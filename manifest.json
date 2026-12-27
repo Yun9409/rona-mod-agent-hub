@@ -2,7 +2,7 @@
   "schemaVersion": "1.0",
   "id": "rona-mod-agent-hub",
   "name": "에이전트",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "tagline": "맞춤 에이전트 · 스킬 스튜디오",
   "description": "맞춤형 AI 에이전트 · 스킬 카드 · 프리셋 템플릿 · 가져오기/내보내기 및 즉시 테스트 스튜디오",
   "icon": "bot",

@@ -10,6 +10,7 @@ import {
   MessageSquare,
   Play,
   Plus,
+  Search,
   Sparkles,
   Trash2,
   Upload,
@@ -27,6 +28,28 @@ type HubTab = 'agents' | 'skills';
 type EngineMode = RonaCustomAgentRecord['engineMode'];
 
 const AGENT_ICON_CHOICES = ['🤖', '🧭', '✨', '📚', '🎭', '🛠️', '🧠', '🎨', '⚡', '🔮'];
+
+const SKILL_CATEGORIES = [
+  '전체',
+  '캐릭터·대화',
+  '서사·연출',
+  '설정·기억',
+  '시각·음성',
+  '리서치·문서',
+  '사용자 지정',
+] as const;
+
+function resolveSkillCategory(skill: RonaCustomSkillRecord): string {
+  const raw = (skill.category || '').trim();
+  if (raw) return raw;
+  const text = `${skill.name} ${skill.description} ${skill.trigger}`.toLowerCase();
+  if (/(로어북|기억|ltm|시간선|설정|충돌)/.test(text)) return '설정·기억';
+  if (/(이미지|태그|조명|카메라|음성|낭독|발음|호흡)/.test(text)) return '시각·음성';
+  if (/(웹|팩트체크|출처|문서|요약|구조화|리서치)/.test(text)) return '리서치·문서';
+  if (/(말투|감정선|소꿉친구|일상|대리|사칭)/.test(text)) return '캐릭터·대화';
+  if (/(장면|서사|로맨스|갈등|윤문|번역투|문체)/.test(text)) return '서사·연출';
+  return '사용자 지정';
+}
 
 const ENGINE_LABELS: Record<EngineMode, { label: string; desc: string }> = {
   inherit: {
@@ -100,6 +123,7 @@ function createEmptyAgentDraft(): Omit<RonaCustomAgentRecord, 'id' | 'updatedAt'
 function createEmptySkillDraft(): Omit<RonaCustomSkillRecord, 'id' | 'updatedAt'> {
   return {
     name: '',
+    category: '사용자 지정',
     description: '',
     trigger: '',
     instructions: '',
@@ -130,12 +154,15 @@ export const App: React.FC = () => {
     createEmptyAgentDraft
   );
 
-  // Skill form
+  // Skill form & filter
   const [editingSkillId, setEditingSkillId] = useState<string | null>(null);
   const [showSkillForm, setShowSkillForm] = useState(false);
   const [skillDraft, setSkillDraft] = useState<Omit<RonaCustomSkillRecord, 'id' | 'updatedAt'>>(
     createEmptySkillDraft
   );
+  const [skillCategoryFilter, setSkillCategoryFilter] = useState<string>('전체');
+  const [skillSearchQuery, setSkillSearchQuery] = useState('');
+  const [agentSkillSearchQuery, setAgentSkillSearchQuery] = useState('');
 
   // Inline test runner
   const [testingAgentId, setTestingAgentId] = useState<string | null>(null);
@@ -185,6 +212,49 @@ export const App: React.FC = () => {
     for (const t of availableTools) map.set(t.id, t.name);
     return map;
   }, [availableTools]);
+
+  const filteredSkills = useMemo(() => {
+    const q = skillSearchQuery.trim().toLowerCase();
+    return skills.filter((sk) => {
+      const cat = resolveSkillCategory(sk);
+      if (skillCategoryFilter !== '전체' && cat !== skillCategoryFilter) return false;
+      if (!q) return true;
+      return `${sk.name} ${cat} ${sk.description} ${sk.trigger} ${sk.instructions}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [skills, skillCategoryFilter, skillSearchQuery]);
+
+  const filteredAgentPickerSkills = useMemo(() => {
+    const q = agentSkillSearchQuery.trim().toLowerCase();
+    if (!q) return skills;
+    return skills.filter((sk) => {
+      const cat = resolveSkillCategory(sk);
+      return `${sk.name} ${cat} ${sk.description} ${sk.trigger}`.toLowerCase().includes(q);
+    });
+  }, [skills, agentSkillSearchQuery]);
+
+  const handleToggleSkillOnAgent = async (agent: RonaCustomAgentRecord, skill: RonaCustomSkillRecord) => {
+    if (!window.rona?.agents) return;
+    const equipped = agent.skillIds.includes(skill.id);
+    const nextSkillIds = equipped
+      ? agent.skillIds.filter((id) => id !== skill.id)
+      : [...agent.skillIds, skill.id];
+    try {
+      const res = await window.rona.agents.saveAgent({
+        ...agent,
+        skillIds: nextSkillIds,
+      });
+      if (res.state) setSnapshot(res.state);
+      setNotice(
+        equipped
+          ? `"${agent.name}"에서 "${skill.name}" 스킬을 해제했습니다.`
+          : `"${agent.name}"에 "${skill.name}" 스킬을 장착했습니다.`
+      );
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : '스킬 장착 상태를 변경하지 못했습니다.');
+    }
+  };
 
   // ==================== Agent CRUD ====================
 
@@ -340,6 +410,7 @@ export const App: React.FC = () => {
     setEditingSkillId(skill.id);
     setSkillDraft({
       name: skill.name,
+      category: resolveSkillCategory(skill),
       description: skill.description,
       trigger: skill.trigger,
       instructions: skill.instructions,
@@ -506,14 +577,14 @@ export const App: React.FC = () => {
               <input
                 ref={bundleImportInputRef}
                 type="file"
-                accept=".json"
+                accept=".json,application/json,application/octet-stream,*/*"
                 onChange={(e) => void handleImportBundle(e)}
                 className="hidden"
               />
               <button
                 type="button"
                 onClick={() => bundleImportInputRef.current?.click()}
-                className="kora-btn-glass h-8 px-2.5 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1"
+                className="kora-btn-glass min-h-[38px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>가져오기</span>
@@ -521,7 +592,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 onClick={handleExportBundle}
-                className="kora-btn-glass h-8 px-2.5 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1"
+                className="kora-btn-glass min-h-[38px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>내보내기</span>
@@ -556,7 +627,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setNotice(null)}
-                className="text-[11px] font-medium opacity-75 hover:opacity-100 shrink-0"
+                className="text-xs font-medium opacity-75 hover:opacity-100 shrink-0"
               >
                 닫기
               </button>
@@ -583,7 +654,7 @@ export const App: React.FC = () => {
 
             {/* Preset Templates Strip */}
             <div className="kora-surface rounded-2xl p-3 space-y-2">
-              <p className="text-[11px] font-semibold text-[var(--kora-text-muted)]">프리셋 템플릿 빠른 추가</p>
+              <p className="text-xs font-semibold text-[var(--kora-text-muted)]">프리셋 템플릿 빠른 추가</p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {AGENT_PRESET_TEMPLATES.map((tpl) => (
                   <button
@@ -596,7 +667,7 @@ export const App: React.FC = () => {
                       <span>{tpl.icon}</span>
                       <span className="truncate">{tpl.name}</span>
                     </div>
-                    <p className="text-[10.5px] text-[var(--kora-text-muted)] line-clamp-2">{tpl.description}</p>
+                    <p className="text-xs text-[var(--kora-text-muted)] line-clamp-2">{tpl.description}</p>
                   </button>
                 ))}
               </div>
@@ -623,7 +694,7 @@ export const App: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="space-y-1 block">
-                    <span className="text-[11.5px] font-semibold">에이전트 이름</span>
+                    <span className="text-xs font-semibold">에이전트 이름</span>
                     <input
                       type="text"
                       value={agentDraft.name}
@@ -634,7 +705,7 @@ export const App: React.FC = () => {
                   </label>
 
                   <div className="space-y-1">
-                    <span className="text-[11.5px] font-semibold block">아이콘</span>
+                    <span className="text-xs font-semibold block">아이콘</span>
                     <div className="flex flex-wrap gap-1.5">
                       {AGENT_ICON_CHOICES.map((ic) => (
                         <button
@@ -655,7 +726,7 @@ export const App: React.FC = () => {
                 </div>
 
                 <label className="space-y-1 block">
-                  <span className="text-[11.5px] font-semibold">설명</span>
+                  <span className="text-xs font-semibold">설명</span>
                   <input
                     type="text"
                     value={agentDraft.description}
@@ -666,7 +737,7 @@ export const App: React.FC = () => {
                 </label>
 
                 <label className="space-y-1 block">
-                  <span className="text-[11.5px] font-semibold">역할 지침 · 시스템 프롬프트</span>
+                  <span className="text-xs font-semibold">역할 지침 · 시스템 프롬프트</span>
                   <textarea
                     rows={4}
                     value={agentDraft.systemPrompt}
@@ -677,7 +748,7 @@ export const App: React.FC = () => {
                 </label>
 
                 <div className="space-y-1.5">
-                  <span className="text-[11.5px] font-semibold block">사용 모델 · 엔진</span>
+                  <span className="text-xs font-semibold block">사용 모델 · 엔진</span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {(['inherit', 'aicore', 'local', 'api'] as const).map((mode) => {
                       const active = agentDraft.engineMode === mode;
@@ -693,7 +764,7 @@ export const App: React.FC = () => {
                           }`}
                         >
                           <div className="text-xs font-bold">{ENGINE_LABELS[mode].label}</div>
-                          <div className="text-[10.5px] text-[var(--kora-text-muted)] mt-0.5">
+                          <div className="text-xs text-[var(--kora-text-muted)] mt-0.5">
                             {ENGINE_LABELS[mode].desc}
                           </div>
                         </button>
@@ -719,7 +790,7 @@ export const App: React.FC = () => {
 
                 {availableTools.length > 0 && (
                   <div className="space-y-1.5">
-                    <span className="text-[11.5px] font-semibold inline-flex items-center gap-1.5">
+                    <span className="text-xs font-semibold inline-flex items-center gap-1.5">
                       <Wrench className="w-3.5 h-3.5 text-sky-500" />
                       <span>연결할 도구</span>
                     </span>
@@ -736,8 +807,8 @@ export const App: React.FC = () => {
                             }`}
                           >
                             <div className="min-w-0">
-                              <div className="text-[11.5px] font-semibold">{tool.name}</div>
-                              <div className="text-[10.5px] text-[var(--kora-text-muted)]">{tool.description}</div>
+                              <div className="text-xs font-semibold">{tool.name}</div>
+                              <div className="text-xs text-[var(--kora-text-muted)]">{tool.description}</div>
                             </div>
                             <input
                               type="checkbox"
@@ -752,19 +823,36 @@ export const App: React.FC = () => {
                   </div>
                 )}
 
-                <div className="space-y-1.5">
-                  <span className="text-[11.5px] font-semibold inline-flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-violet-500" />
-                    <span>연결할 스킬 · {skills.length}개</span>
-                  </span>
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold inline-flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-violet-500" />
+                      <span>
+                        연결할 스킬 · 선택 {agentDraft.skillIds.length} / 전체 {skills.length}개
+                      </span>
+                    </span>
+                    {skills.length > 4 && (
+                      <div className="relative w-full sm:w-56">
+                        <Search className="w-3.5 h-3.5 text-[var(--kora-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={agentSkillSearchQuery}
+                          onChange={(e) => setAgentSkillSearchQuery(e.target.value)}
+                          placeholder="스킬 검색..."
+                          className="kora-input w-full h-9 pl-8 pr-2.5 rounded-xl text-xs"
+                        />
+                      </div>
+                    )}
+                  </div>
                   {skills.length === 0 ? (
                     <p className="text-xs text-[var(--kora-text-muted)]">
                       스킬 관리 탭에서 스킬을 추가하면 이곳에서 장착할 수 있습니다.
                     </p>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {skills.map((sk) => {
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-64 overflow-y-auto pr-0.5">
+                      {filteredAgentPickerSkills.map((sk) => {
                         const checked = agentDraft.skillIds.includes(sk.id);
+                        const cat = resolveSkillCategory(sk);
                         return (
                           <label
                             key={sk.id}
@@ -775,11 +863,14 @@ export const App: React.FC = () => {
                             } ${!sk.enabled ? 'opacity-60' : ''}`}
                           >
                             <div className="min-w-0">
-                              <div className="text-[11.5px] font-semibold truncate">
-                                {sk.name}
+                              <div className="text-xs font-semibold truncate flex items-center gap-1.5">
+                                <span className="truncate">{sk.name}</span>
+                                <span className="text-xs font-normal text-[var(--kora-text-muted)] shrink-0">
+                                  · {cat}
+                                </span>
                                 {!sk.enabled ? ' · 꺼짐' : ''}
                               </div>
-                              <div className="text-[10.5px] text-[var(--kora-text-muted)] line-clamp-1">
+                              <div className="text-xs text-[var(--kora-text-muted)] line-clamp-1">
                                 {sk.description}
                               </div>
                             </div>
@@ -853,16 +944,16 @@ export const App: React.FC = () => {
                           <div className="min-w-0 space-y-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <h3 className="text-sm font-semibold">{agent.name}</h3>
-                              <span className="text-[10.5px] font-medium px-2 py-0.5 rounded-lg bg-[var(--kora-accent-soft)] text-[var(--kora-accent-text)]">
+                              <span className="text-xs font-medium px-2 py-0.5 rounded-lg bg-[var(--kora-accent-soft)] text-[var(--kora-accent-text)]">
                                 {ENGINE_LABELS[agent.engineMode || 'inherit'].label}
                               </span>
                               {isChatActive && (
-                                <span className="text-[10.5px] font-medium px-2 py-0.5 rounded-lg bg-emerald-500/14 text-emerald-700 dark:text-emerald-300">
+                                <span className="text-xs font-medium px-2 py-0.5 rounded-lg bg-emerald-500/14 text-emerald-700 dark:text-emerald-300">
                                   1:1 채팅 활성
                                 </span>
                               )}
                               {isWorkshopActive && (
-                                <span className="text-[10.5px] font-medium px-2 py-0.5 rounded-lg bg-amber-500/14 text-amber-700 dark:text-amber-300">
+                                <span className="text-xs font-medium px-2 py-0.5 rounded-lg bg-amber-500/14 text-amber-700 dark:text-amber-300">
                                   공방 활성
                                 </span>
                               )}
@@ -874,7 +965,7 @@ export const App: React.FC = () => {
                               {agent.toolIds.map((tid) => (
                                 <span
                                   key={tid}
-                                  className="inline-flex items-center gap-1 text-[10.5px] px-1.5 py-0.5 rounded-md bg-[var(--kora-surface-2)] text-[var(--kora-text-secondary)]"
+                                  className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded-md bg-[var(--kora-surface-2)] text-[var(--kora-text-secondary)]"
                                 >
                                   <Wrench className="w-3 h-3 shrink-0" />
                                   {toolNameById.get(tid) || tid}
@@ -883,7 +974,7 @@ export const App: React.FC = () => {
                               {attachedSkills.map((sk) => (
                                 <span
                                   key={sk.id}
-                                  className={`inline-flex items-center gap-1 text-[10.5px] px-1.5 py-0.5 rounded-md ${
+                                  className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded-md ${
                                     sk.enabled
                                       ? 'bg-[var(--kora-accent-soft)] text-[var(--kora-accent-text)]'
                                       : 'bg-[var(--kora-surface-2)] text-[var(--kora-text-muted)] line-through'
@@ -974,7 +1065,7 @@ export const App: React.FC = () => {
                             className="kora-input w-full rounded-xl p-2.5 text-xs"
                           />
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] text-[var(--kora-text-muted)]">
+                            <span className="text-xs text-[var(--kora-text-muted)]">
                               역할 지침 · 활성 스킬 · 선택 도구 반영
                             </span>
                             <button
@@ -988,7 +1079,7 @@ export const App: React.FC = () => {
                             </button>
                           </div>
                           {testLogs.length > 0 && (
-                            <div className="text-[10.5px] font-mono text-[var(--kora-text-muted)] space-y-0.5">
+                            <div className="text-xs font-mono text-[var(--kora-text-muted)] space-y-0.5">
                               {testLogs.map((l, idx) => (
                                 <div key={idx}>{l}</div>
                               ))}
@@ -1028,7 +1119,7 @@ export const App: React.FC = () => {
                 <input
                   ref={skillFileInputRef}
                   type="file"
-                  accept=".md,.markdown,.txt"
+                  accept=".md,.markdown,.txt,text/markdown,text/plain,application/octet-stream,*/*"
                   onChange={(e) => void handleImportSkillMarkdown(e)}
                   className="hidden"
                 />
@@ -1040,6 +1131,51 @@ export const App: React.FC = () => {
                   <Plus className="w-3.5 h-3.5 shrink-0" />
                   <span>새 스킬 등록</span>
                 </button>
+              </div>
+            </div>
+
+            {/* Skill Search & Category Filter Bar */}
+            <div className="kora-surface rounded-2xl p-3 space-y-2.5">
+              <div className="relative">
+                <Search className="w-4 h-4 text-[var(--kora-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  data-testid="skill-search-input"
+                  value={skillSearchQuery}
+                  onChange={(e) => setSkillSearchQuery(e.target.value)}
+                  placeholder="스킬 이름, 설명, 용도 또는 지침 검색..."
+                  className="kora-input w-full min-h-[44px] pl-9 pr-3 rounded-xl text-xs"
+                />
+              </div>
+              <div
+                role="tablist"
+                aria-label="스킬 카테고리 필터"
+                className="flex flex-wrap gap-1.5"
+              >
+                {SKILL_CATEGORIES.map((cat) => {
+                  const count =
+                    cat === '전체'
+                      ? skills.length
+                      : skills.filter((s) => resolveSkillCategory(s) === cat).length;
+                  const active = skillCategoryFilter === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setSkillCategoryFilter(cat)}
+                      className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap transition ${
+                        active
+                          ? 'kora-btn-primary'
+                          : 'kora-btn-glass text-[var(--kora-text-secondary)]'
+                      }`}
+                    >
+                      <span>{cat}</span>
+                      <span className="opacity-80 tabular-nums">{count}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1059,31 +1195,45 @@ export const App: React.FC = () => {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="space-y-1 block">
-                    <span className="text-[11.5px] font-semibold">스킬 이름</span>
+                    <span className="text-xs font-semibold">스킬 이름</span>
                     <input
                       type="text"
                       value={skillDraft.name}
                       onChange={(e) => setSkillDraft((prev) => ({ ...prev, name: e.target.value }))}
                       placeholder="예: 문체 윤문 스킬"
-                      className="kora-input w-full h-10 px-3 rounded-xl text-xs"
+                      className="kora-input w-full min-h-[44px] px-3 rounded-xl text-xs"
                     />
                   </label>
                   <label className="space-y-1 block">
-                    <span className="text-[11.5px] font-semibold">작동 시점 · 용도</span>
+                    <span className="text-xs font-semibold">카테고리</span>
+                    <select
+                      value={skillDraft.category || '사용자 지정'}
+                      onChange={(e) => setSkillDraft((prev) => ({ ...prev, category: e.target.value }))}
+                      className="kora-input w-full min-h-[44px] px-3 rounded-xl text-xs"
+                    >
+                      {SKILL_CATEGORIES.filter((c) => c !== '전체').map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1 block">
+                    <span className="text-xs font-semibold">작동 시점 · 용도</span>
                     <input
                       type="text"
                       value={skillDraft.trigger}
                       onChange={(e) => setSkillDraft((prev) => ({ ...prev, trigger: e.target.value }))}
                       placeholder="예: 장문 서사 작성 또는 대사 교정 시"
-                      className="kora-input w-full h-10 px-3 rounded-xl text-xs"
+                      className="kora-input w-full min-h-[44px] px-3 rounded-xl text-xs"
                     />
                   </label>
                 </div>
 
                 <label className="space-y-1 block">
-                  <span className="text-[11.5px] font-semibold">한 줄 설명</span>
+                  <span className="text-xs font-semibold">한 줄 설명</span>
                   <input
                     type="text"
                     value={skillDraft.description}
@@ -1094,7 +1244,7 @@ export const App: React.FC = () => {
                 </label>
 
                 <label className="space-y-1 block">
-                  <span className="text-[11.5px] font-semibold">세부 지침</span>
+                  <span className="text-xs font-semibold">세부 지침</span>
                   <textarea
                     rows={5}
                     value={skillDraft.instructions}
@@ -1128,18 +1278,27 @@ export const App: React.FC = () => {
             )}
 
             <div className="space-y-2.5">
-              {skills.map((skill) => {
+              {filteredSkills.length === 0 ? (
+                <div className="kora-surface rounded-[22px] p-6 text-center text-xs text-[var(--kora-text-muted)]">
+                  조건과 일치하는 스킬 카드가 없습니다. 검색어나 카테고리를 변경해 보세요.
+                </div>
+              ) : filteredSkills.map((skill) => {
                 const usedBy = agents.filter((a) => a.skillIds.includes(skill.id));
+                const categoryLabel = resolveSkillCategory(skill);
                 return (
                   <div
                     key={skill.id}
-                    className={`kora-surface rounded-[22px] p-4 space-y-2 ${!skill.enabled ? 'opacity-65' : ''}`}
+                    data-testid={`skill-card-${skill.id}`}
+                    className={`kora-surface rounded-[22px] p-4 space-y-2.5 ${!skill.enabled ? 'opacity-65' : ''}`}
                   >
                     <div className="flex items-start justify-between gap-2.5">
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <h3 className="text-sm font-bold">{skill.name}</h3>
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-700 dark:text-violet-300">
+                          <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-[var(--kora-surface-2)] text-[var(--kora-text-secondary)]">
+                            {categoryLabel}
+                          </span>
+                          <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-700 dark:text-violet-300 tabular-nums">
                             장착 에이전트 {usedBy.length}개
                           </span>
                         </div>
@@ -1147,12 +1306,12 @@ export const App: React.FC = () => {
                           <p className="text-xs text-[var(--kora-text-secondary)]">{skill.description}</p>
                         )}
                         {skill.trigger && (
-                          <p className="text-[11px] text-[var(--kora-text-muted)]">용도 · {skill.trigger}</p>
+                          <p className="text-xs text-[var(--kora-text-muted)]">용도 · {skill.trigger}</p>
                         )}
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <label className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-[11px] font-semibold cursor-pointer bg-[var(--kora-surface-2)]">
+                        <label className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl text-xs font-semibold cursor-pointer bg-[var(--kora-surface-2)] whitespace-nowrap">
                           <input
                             type="checkbox"
                             checked={skill.enabled}
@@ -1165,7 +1324,7 @@ export const App: React.FC = () => {
                           type="button"
                           onClick={() => openEditSkillForm(skill)}
                           title="편집"
-                          className="w-8 h-8 rounded-xl inline-flex items-center justify-center hover:bg-black/10"
+                          className="w-9 h-9 rounded-xl inline-flex items-center justify-center hover:bg-black/10"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
@@ -1173,15 +1332,39 @@ export const App: React.FC = () => {
                           type="button"
                           onClick={() => void handleDeleteSkill(skill)}
                           title="삭제"
-                          className="w-8 h-8 rounded-xl inline-flex items-center justify-center text-rose-500 hover:bg-rose-500/10"
+                          className="w-9 h-9 rounded-xl inline-flex items-center justify-center text-rose-500 hover:bg-rose-500/10"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
 
+                    {agents.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <span className="text-xs font-medium text-[var(--kora-text-muted)]">빠른 장착:</span>
+                        {agents.map((ag) => {
+                          const equipped = ag.skillIds.includes(skill.id);
+                          return (
+                            <button
+                              key={`${skill.id}-${ag.id}`}
+                              type="button"
+                              onClick={() => void handleToggleSkillOnAgent(ag, skill)}
+                              className={`min-h-[32px] px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap transition ${
+                                equipped
+                                  ? 'bg-violet-500/18 text-violet-700 dark:text-violet-300 border border-violet-500/40'
+                                  : 'bg-[var(--kora-surface-2)] text-[var(--kora-text-secondary)] border border-[var(--kora-border)] hover:border-violet-500/40'
+                              }`}
+                            >
+                              {equipped ? <Check className="w-3 h-3 shrink-0" /> : <Plus className="w-3 h-3 shrink-0" />}
+                              <span>{ag.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     {skill.instructions && (
-                      <pre className="rounded-2xl bg-black/[0.04] dark:bg-black/25 p-2.5 text-[11px] font-mono text-[var(--kora-text-secondary)] whitespace-pre-wrap max-h-28 overflow-y-auto">
+                      <pre className="rounded-2xl bg-black/[0.04] dark:bg-black/25 p-2.5 text-xs font-mono text-[var(--kora-text-secondary)] whitespace-pre-wrap max-h-28 overflow-y-auto">
                         {skill.instructions}
                       </pre>
                     )}

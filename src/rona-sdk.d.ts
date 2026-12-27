@@ -1314,6 +1314,7 @@ export interface RonaCustomAgentRecord {
 export interface RonaCustomSkillRecord {
   id: string;
   name: string;
+  category?: string;
   description: string;
   trigger: string;
   instructions: string;
