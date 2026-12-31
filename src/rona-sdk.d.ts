@@ -106,6 +106,7 @@ export interface RonaOtaModuleCatalog {
 }
 
 export type RonaThemeMode = 'light' | 'dark';
+export type RonaThemePalette = 'arona' | 'plana';
 
 export interface RonaHostInfo {
   appName: 'RONA';
@@ -113,6 +114,7 @@ export interface RonaHostInfo {
   bridgeVersion: string;
   platform: 'android' | 'web';
   theme: RonaThemeMode;
+  palette?: RonaThemePalette;
   themeMode: 'system' | 'light' | 'dark';
   language: string;
   extensionId: string;
@@ -1369,6 +1371,100 @@ export interface RonaWebUiStateSnapshot {
   tagDictHasCustomCsv?: boolean;
 }
 
+export type PromptsChatKind = 'prompt' | 'skill' | 'bot';
+export type PromptsChatSource = 'mcp' | 'csv_fallback';
+
+export interface PromptsChatVariableSpec {
+  name: string;
+  rawToken: string;
+  syntax: 'mustache' | 'dollar' | 'bracket';
+  defaultValue?: string;
+}
+
+export interface PromptsChatListItem {
+  id: string;
+  slug?: string;
+  kind: PromptsChatKind;
+  title: string;
+  description: string;
+  preview?: string;
+  author?: string;
+  category?: string;
+  tags: string[];
+  votes?: number;
+  fileNames?: string[];
+  fileCount?: number;
+  platforms?: string[];
+  link?: string;
+  createdAt?: string;
+  source: PromptsChatSource;
+}
+
+export interface PromptsChatSkillFile {
+  filename: string;
+  content: string;
+}
+
+export interface PromptsChatBotRoutine {
+  name: string;
+  type: 'schedule' | 'event' | 'other';
+  trigger: string;
+  triggerLabel: string;
+  prompt: string;
+}
+
+export interface PromptsChatConvertedAgentDraft {
+  name: string;
+  icon: string;
+  description: string;
+  systemPrompt: string;
+  limitationNotice: string;
+  routineChecklist: PromptsChatBotRoutine[];
+}
+
+export interface PromptsChatDetailItem extends PromptsChatListItem {
+  content: string;
+  variables: PromptsChatVariableSpec[];
+  files?: PromptsChatSkillFile[];
+  mergedSkillMarkdown?: string;
+  routines?: PromptsChatBotRoutine[];
+  convertedAgentDraft?: PromptsChatConvertedAgentDraft;
+  limitationNotice?: string;
+}
+
+export interface PromptsChatSearchResult {
+  ok: boolean;
+  kind: PromptsChatKind;
+  query: string;
+  items: PromptsChatListItem[];
+  total?: number;
+  nextCursor?: string;
+  source: PromptsChatSource;
+  fallbackUsed: boolean;
+  fallbackNotice?: string;
+  error?: string;
+}
+
+export interface PromptsChatDetailResult {
+  ok: boolean;
+  kind: PromptsChatKind;
+  item?: PromptsChatDetailItem;
+  source: PromptsChatSource;
+  fallbackUsed: boolean;
+  error?: string;
+}
+
+export interface PromptsChatTranslateResult {
+  ok: boolean;
+  model?: string;
+  translated?: {
+    title: string;
+    description: string;
+    content: string;
+  };
+  error?: string;
+}
+
 export interface RonaSdk {
   readonly version: string;
   readonly bridgeVersion: string;
@@ -1822,7 +1918,7 @@ export interface RonaSdk {
       message: string,
       opts?: { tone?: 'info' | 'success' | 'warning' | 'error'; durationMs?: number }
     ) => Promise<void>;
-    onThemeChange: (handler: (theme: RonaThemeMode) => void) => () => void;
+    onThemeChange: (handler: (theme: RonaThemeMode, palette?: RonaThemePalette) => void) => () => void;
     navigate: (target: RonaNavigationTarget) => Promise<void>;
     openMiniApp: (extensionId: string, launchPayload?: unknown) => Promise<boolean>;
     useBuiltinFallback: () => Promise<void>;
