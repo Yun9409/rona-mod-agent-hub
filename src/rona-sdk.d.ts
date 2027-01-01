@@ -1372,6 +1372,7 @@ export interface RonaWebUiStateSnapshot {
 }
 
 export type PromptsChatKind = 'prompt' | 'skill' | 'bot';
+export type PromptsChatSort = 'popular' | 'newest';
 export type PromptsChatSource = 'mcp' | 'csv_fallback';
 
 export interface PromptsChatVariableSpec {
@@ -1432,10 +1433,21 @@ export interface PromptsChatDetailItem extends PromptsChatListItem {
   limitationNotice?: string;
 }
 
+export interface PromptsChatSearchParams {
+  kind: PromptsChatKind;
+  query?: string;
+  limit?: number;
+  cursor?: string;
+  category?: string;
+  tag?: string;
+  sort?: PromptsChatSort;
+}
+
 export interface PromptsChatSearchResult {
   ok: boolean;
   kind: PromptsChatKind;
   query: string;
+  sort?: PromptsChatSort;
   items: PromptsChatListItem[];
   total?: number;
   nextCursor?: string;
